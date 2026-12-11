@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Marble Logic 3D</title>
+  <!-- CrazyGames SDK v3 (gracefully degrades if offline or AdBlocked) -->
+  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" async></script>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Minimal Loading Overlay -->
+    <div id="loading-screen" class="overlay">
+      <div class="loader-card">
+        <div class="loader-orb"></div>
+        <h1>MARBLE LOGIC <span>3D</span></h1>
+        <div class="loader-bar"><div id="loader-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Top HUD -->
+    <header id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="pill level-pill" id="btn-levels" title="Select Level">
+          <span class="label">LVL</span>
+          <span id="hud-level">1</span>
+        </div>
+        <div class="pill shots-pill">
+          <span class="label">SHOTS</span>
+          <span id="hud-shots">3</span>
+        </div>
+        <div class="pill streak-pill" id="hud-streak-wrap">
+          <span>🔥</span>
+          <span id="hud-streak">0</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="level-title">First Roll</div>
+      </div>
+
+      <div class="hud-right">
+        <div class="pill coins-pill" id="btn-shop" title="Skin & Theme Shop">
+          <span class="coin-dot"></span>
+          <span id="hud-coins">0</span>
+          <span class="shop-tag">SHOP</span>
+        </div>
+        <button class="icon-btn" id="btn-reset" title="Reset Level (R)" aria-label="Reset Level">↻</button>
+        <button class="icon-btn" id="btn-mute" title="Mute / Unmute (M)" aria-label="Toggle Audio">🔊</button>
+      </div>
+    </header>
+
+    <!-- Bottom Action Bar (Rewarded Ad Helpers) -->
+    <div id="action-bar" class="hidden">
+      <button class="action-btn" id="btn-hint" title="Watch ad for optimal aim hint">
+        <span class="ad-badge">AD</span> 💡 Hint
+      </button>
+      <button class="action-btn" id="btn-undo" title="Watch ad to undo & get +2 shots">
+        <span class="ad-badge">AD</span> ↩ Undo +2
+      </button>
+      <button class="action-btn hidden" id="btn-skip" title="Watch ad to skip this level">
+        <span class="ad-badge">AD</span> ⏭ Skip
+      </button>
+    </div>
+
+    <!-- Diegetic Tutorial Hand (Level 1) -->
+    <div id="tutorial-hand" class="hidden">
+      <div class="hand-ring"></div>
+      <div class="hand-pointer">👆</div>
+      <div class="hand-label">DRAG BACK &amp; RELEASE</div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden"></div>
+
+    <!-- Level Complete Modal -->
+    <div id="modal-complete" class="overlay hidden">
+      <div class="modal-card celebration">
+        <div class="stars-row" id="complete-stars">⭐⭐⭐</div>
+        <h2>LEVEL COMPLETE!</h2>
+        <p class="subtitle" id="complete-subtitle">Clean shot!</p>
+        <div class="reward-box">
+          <div class="reward-amount">+<span id="complete-coins">50</span> Coins</div>
+          <div class="streak-bonus" id="complete-streak">Win Streak x1</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-gold" id="btn-double-coins">
+            <span class="ad-badge">AD</span> 2× Coins
+          </button>
+          <button class="btn btn-primary" id="btn-next-level">
+            Next Level →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Out of Shots / Failed Modal -->
+    <div id="modal-fail" class="overlay hidden">
+      <div class="modal-card">
+        <h2>OUT OF SHOTS!</h2>
+        <p class="subtitle">So close — give it another go!</p>
+        <div class="modal-actions">
+          <button class="btn btn-gold" id="btn-extra-shots">
+            <span class="ad-badge">AD</span> +3 Extra Shots
+          </button>
+          <button class="btn btn-primary" id="btn-retry">
+            Instant Retry
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Skin & Theme Shop Modal -->
+    <div id="modal-shop" class="overlay hidden">
+      <div class="modal-card shop-card">
+        <div class="modal-header">
+          <h2>SKIN &amp; THEME SHOP</h2>
+          <div class="pill coins-pill">
+            <span class="coin-dot"></span>
+            <span id="shop-coins">0</span>
+          </div>
+          <button class="icon-btn" id="btn-close-shop" aria-label="Close Shop">✕</button>
+        </div>
+        <div class="shop-section">
+          <h3>Marble Skins</h3>
+          <div id="skins-grid" class="shop-grid"></div>
+        </div>
+        <div class="shop-section">
+          <h3>Arena Themes</h3>
+          <div id="themes-grid" class="shop-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Level Select Modal -->
+    <div id="modal-levels" class="overlay hidden">
+      <div class="modal-card levels-card">
+        <div class="modal-header">
+          <h2>SELECT LEVEL</h2>
+          <button class="icon-btn" id="btn-close-levels" aria-label="Close Levels">✕</button>
+        </div>
+        <div id="levels-grid" class="levels-grid"></div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
