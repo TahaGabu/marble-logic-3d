@@ -231,7 +231,10 @@ function checkDailyLogin(): void {
 
 async function bootstrap(): Promise<void> {
   loaderFill.style.width = '40%';
-  await crazySDK.init();
+  await crazySDK.init(platformMuted => {
+    soundEngine.setSystemMute(platformMuted);
+    btnMute.textContent = platformMuted || soundEngine.isMuted() ? '🔇' : '🔊';
+  });
   crazySDK.loadingStart();
   loaderFill.style.width = '75%';
 

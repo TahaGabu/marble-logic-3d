@@ -9,6 +9,14 @@ declare global {
           gameplayStart: () => void;
           gameplayStop: () => void;
           happytime: () => void;
+          settings?: {
+            muteAudio?: boolean;
+          };
+          addSettingsChangeListener?: (listener: (settings: { muteAudio?: boolean }) => void) => void;
+        };
+        user?: {
+          isUserAccountAvailable?: boolean;
+          getUser?: () => Promise<{ username: string; profilePictureUrl: string } | null>;
         };
         ad: {
           requestAd: (
@@ -40,7 +48,7 @@ class CrazyGamesBridge {
   private sdkAvailable = false;
   private isGameplayActive = false;
 
-  async init(): Promise<void> {
+  async init(onPlatformMuteChange?: (muted: boolean) => void): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
 
@@ -48,6 +56,22 @@ class CrazyGamesBridge {
       if (window.CrazyGames?.SDK) {
         await window.CrazyGames.SDK.init();
         this.sdkAvailable = true;
+
+        // Sync with CrazyGames platform audio mute setting
+        const initialMute = window.CrazyGames.SDK.game.settings?.muteAudio;
+        if (typeof initialMute === 'boolean') {
+          onPlatformMuteChange?.(initialMute);
+        }
+        window.CrazyGames.SDK.game.addSettingsChangeListener?.(settings => {
+          if (typeof settings.muteAudio === 'boolean') {
+            onPlatformMuteChange?.(settings.muteAudio);
+          }
+        });
+
+        // Silently detect logged-in CrazyGames user (no login wall)
+        if (window.CrazyGames.SDK.user?.isUserAccountAvailable) {
+          window.CrazyGames.SDK.user.getUser?.().catch(() => null);
+        }
       }
     } catch {
       // Gracefully continue if running locally or with an AdBlocker
