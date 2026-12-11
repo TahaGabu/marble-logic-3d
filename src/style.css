@@ -561,13 +561,22 @@ html, body {
 @media (max-width: 640px) {
   #hud {
     padding: 8px 10px;
+    gap: 6px;
+  }
+  .hud-left, .hud-right {
+    gap: 5px;
+    flex-shrink: 0;
   }
   .hud-center {
     display: none;
   }
   .pill {
-    padding: 5px 10px;
-    font-size: 12px;
+    padding: 4px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .pill .label {
+    font-size: 9px;
   }
   .shop-tag {
     display: none;

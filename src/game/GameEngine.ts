@@ -3,6 +3,9 @@ import * as CANNON from 'cannon-es';
 import { LevelDef, SkinDef, ThemeDef } from './types';
 import { soundEngine } from '../audio/soundEngine';
 
+const MARBLE_RADIUS = 0.52;
+const GLASS_BREAK_SPEED = 2.2; // marble speed needed to smash glass
+
 interface Particle {
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
@@ -55,7 +58,8 @@ export class GameEngine {
   private portalMeshes: THREE.Mesh[] = [];
   private magnetMeshes: THREE.Mesh[] = [];
   private particles: Particle[] = [];
-
+  // Bodies removed during a physics step are queued here and removed after world.step() finishes
+  private pendingBodyRemovals: CANNON.Body[] = [];
   private currentLevel!: LevelDef;
   private currentSkin!: SkinDef;
   private currentTheme!: ThemeDef;
@@ -178,16 +182,50 @@ export class GameEngine {
   }
 
   private onResize = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.camera.aspect = w / h;
-    // Pull camera back slightly on portrait / narrow viewports so full board stays visible
-    const portraitBoost = w < h ? (h / w) * 4.5 : 0;
-    this.camera.position.set(0, 16 + portraitBoost, 13.5 + portraitBoost * 0.7);
-    this.camera.lookAt(0, 0, 0);
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.fitCamera();
   };
+
+  /**
+   * Keeps the whole board (including outer walls) on screen at any aspect ratio.
+   * Starts from the default framing and pulls the camera back only as far as needed,
+   * so desktop keeps its original look while phones and large boards zoom out.
+   */
+  private fitCamera(): void {
+    const [boardW, boardD] = this.currentLevel ? this.currentLevel.boardSize : [12, 16];
+    const base = new THREE.Vector3(0, 16, 13.5);
+
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.fov = 46;
+
+    // Board corners including outer border walls
+    const corners: THREE.Vector3[] = [];
+    for (const x of [-boardW / 2 - 0.5, boardW / 2 + 0.5]) {
+      for (const z of [-boardD / 2 - 0.5, boardD / 2 + 0.5]) {
+        for (const y of [0, 1.2]) corners.push(new THREE.Vector3(x, y, z));
+      }
+    }
+
+    const placeCamera = (zoom: number): void => {
+      this.camera.position.copy(base).multiplyScalar(zoom);
+      this.camera.lookAt(0, 0, 0);
+      this.camera.updateMatrixWorld();
+      this.camera.updateProjectionMatrix();
+    };
+
+    const fitsOnScreen = (): boolean =>
+      corners.every(c => {
+        const p = c.clone().project(this.camera);
+        return Math.abs(p.x) <= 0.92 && Math.abs(p.y) <= 0.92; // 8% margin for HUD / edges
+      });
+
+    let zoom = 1;
+    placeCamera(zoom);
+    for (let i = 0; i < 40 && !fitsOnScreen(); i++) {
+      zoom *= 1.04;
+      placeCamera(zoom);
+    }
+  }
 
   private onPointerDown = (e: PointerEvent): void => {
     if (this.paused || this.state !== 'aiming') return;
@@ -303,15 +341,18 @@ export class GameEngine {
     this.currentTheme = theme;
     this.scene.background = new THREE.Color(theme.bgBottom);
     if (this.currentLevel) {
-      this.loadLevel(this.currentLevel);
+      // Rebuild visuals but keep shots & progress, so equipping a skin mid-level is not a free reset
+      this.loadLevel(this.currentLevel, true);
     }
   }
 
-  public loadLevel(level: LevelDef): void {
+  public loadLevel(level: LevelDef, keepProgress = false): void {
     this.currentLevel = level;
-    this.shotsLeft = level.maxShots;
-    this.shotsUsed = 0;
-    this.state = 'aiming';
+    if (!keepProgress) {
+      this.shotsLeft = level.maxShots;
+      this.shotsUsed = 0;
+      this.state = 'aiming';
+    }
     this.timeScale = 1;
     this.portalCooldown = 0;
     this.settleTimer = 0;
@@ -326,6 +367,7 @@ export class GameEngine {
       this.world.removeBody(this.world.bodies[0]);
     }
     this.glassItems = [];
+    this.pendingBodyRemovals = [];
     this.moverItems = [];
     this.portalMeshes = [];
     this.magnetMeshes = [];
@@ -581,7 +623,7 @@ export class GameEngine {
     this.levelGroup.add(this.goalCore);
 
     // Player Marble
-    const marbleRadius = 0.52;
+    const marbleRadius = MARBLE_RADIUS;
     const marbleGeo = new THREE.SphereGeometry(marbleRadius, 28, 28);
     const marbleMat = new THREE.MeshStandardMaterial({
       color: skin.color,
@@ -610,7 +652,7 @@ export class GameEngine {
       const other = ev.body as unknown as { isBumper?: boolean; glassItem?: GlassItem };
 
       if (other.glassItem && !other.glassItem.broken && impactVel > 2.2) {
-        this.shatterGlass(other.glassItem);
+        this.shatterGlass(other.glassItem, true);
         return;
       }
 
@@ -631,9 +673,42 @@ export class GameEngine {
     this.callbacks.onShotsChanged(this.shotsLeft);
   }
 
-  private shatterGlass(item: GlassItem): void {
+  /**
+   * Breaks glass just before a fast marble reaches it, so the shot smashes through
+   * instead of bouncing off. Runs between physics steps, so the body can be removed directly.
+   */
+  private breakGlassAhead(): void {
+    const v = this.marbleBody.velocity;
+    if (v.length() < GLASS_BREAK_SPEED) return;
+
+    const lookAhead = 0.05; // seconds
+    const px = this.marbleBody.position.x + v.x * lookAhead;
+    const py = this.marbleBody.position.y + v.y * lookAhead;
+    const pz = this.marbleBody.position.z + v.z * lookAhead;
+
+    for (const item of this.glassItems) {
+      if (item.broken) continue;
+      const box = item.body.shapes[0] as CANNON.Box;
+      const c = item.body.position;
+      const h = box.halfExtents;
+      const dx = Math.max(Math.abs(px - c.x) - h.x, 0);
+      const dy = Math.max(Math.abs(py - c.y) - h.y, 0);
+      const dz = Math.max(Math.abs(pz - c.z) - h.z, 0);
+      if (dx * dx + dy * dy + dz * dz < MARBLE_RADIUS * MARBLE_RADIUS) {
+        this.shatterGlass(item, false);
+      }
+    }
+  }
+
+  private shatterGlass(item: GlassItem, duringStep: boolean): void {
     item.broken = true;
-    this.world.removeBody(item.body);
+    if (duringStep) {
+      // Removing a body mid-step crashes cannon-es (it is still dispatching contacts), so defer it
+      item.body.collisionResponse = false;
+      this.pendingBodyRemovals.push(item.body);
+    } else {
+      this.world.removeBody(item.body);
+    }
     this.levelGroup.remove(item.mesh);
     soundEngine.playGlassShatter();
     this.shakeIntensity = 0.24;
@@ -769,7 +844,14 @@ export class GameEngine {
       });
     }
 
+    this.breakGlassAhead();
     this.world.step(1 / 60, scaledDt, 3);
+
+    // Safe point: the physics step is finished, so shattered glass bodies can be removed now
+    while (this.pendingBodyRemovals.length > 0) {
+      const body = this.pendingBodyRemovals.pop();
+      if (body) this.world.removeBody(body);
+    }
 
     // Sync marble mesh
     this.marbleMesh.position.set(mp.x, mp.y, mp.z);

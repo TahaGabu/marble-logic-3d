@@ -1,10 +1,21 @@
+type MuteSource = 'platform' | 'ad' | 'focus';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private userMuted = false;
-  private systemMuted = false;
+  // Each source can mute independently; audio plays only when nothing is blocking it.
+  private muteSources: Record<MuteSource, boolean> = {
+    platform: false, // CrazyGames platform mute setting (takes priority over everything)
+    ad: false,       // while a CrazyGames ad is playing
+    focus: false     // tab hidden / window blurred
+  };
+
+  private isBlocked(): boolean {
+    return this.userMuted || this.muteSources.platform || this.muteSources.ad || this.muteSources.focus;
+  }
 
   private ensureContext(): AudioContext | null {
-    if (this.userMuted || this.systemMuted) return null;
+    if (this.isBlocked()) return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
@@ -17,22 +28,29 @@ class SoundEngine {
     return this.ctx;
   }
 
+  private syncContext(): void {
+    if (!this.ctx) return;
+    if (this.isBlocked()) {
+      if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    } else if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  /** True when audio is silenced by the player's toggle or by the platform setting. */
   isMuted(): boolean {
-    return this.userMuted;
+    return this.userMuted || this.muteSources.platform;
   }
 
   toggleMute(): boolean {
     this.userMuted = !this.userMuted;
+    this.syncContext();
     return this.userMuted;
   }
 
-  setSystemMute(muted: boolean): void {
-    this.systemMuted = muted;
-    if (muted && this.ctx && this.ctx.state === 'running') {
-      this.ctx.suspend().catch(() => {});
-    } else if (!muted && !this.userMuted && this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+  setMute(source: MuteSource, muted: boolean): void {
+    this.muteSources[source] = muted;
+    this.syncContext();
   }
 
   playLaunch(power: number): void {
